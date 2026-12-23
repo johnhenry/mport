@@ -108,3 +108,10 @@ test("a lockfile pin for a version that is not installed fails clearly instead o
   const router = createRouter({ "*": local() }, { probe: "none", fetch: fakeFetch({}), registry: installedRegistry({ root }), lock });
   await assert.rejects(router.resolve("react"), /19\.0\.0 was asked for, but 18\.3\.1 is what is installed/);
 });
+
+test("a version or x-range spelled with a leading v is checked against what is installed, not taken for a dist-tag", async () => {
+  const registry = installedRegistry({ root: await nodeModules() }); // react 18.3.1
+  const ask = (range) => registry.version({ registry: "npm", name: "react", range });
+  for (const range of ["v19.0.0", "v19", "v19.x"]) await assert.rejects(ask(range), /does not satisfy/, range);
+  for (const range of ["v18.3.1", "v18", "v18.x", "x", "latest", "next", "v8-canary"]) assert.equal(await ask(range), "18.3.1", range);
+});

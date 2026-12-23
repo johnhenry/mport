@@ -60,8 +60,9 @@ export function installedRegistry({ root, fallback = false } = {}) {
         throw missing(parsed.name);
       }
       const { range } = parsed;
-      // a dist-tag ("latest") names whatever is installed; a range must be satisfied by it
-      if (range && !/^[A-Za-z][\w.-]*$/.test(range) && !satisfies(pkg.version, range)) {
+      // a dist-tag ("latest") names whatever is installed; a range ("v2.0.0" and "x" included) must be satisfied by it
+      const tag = /^[A-Za-z][\w.-]*$/.test(range) && !valid(range) && !/^(v\d+(\.(\d+|[xX])){0,2}|[xX](\.[xX])*)$/.test(range);
+      if (range && !tag && !satisfies(pkg.version, range)) {
         throw new ResolutionError(`mport: ${parsed.name}@${pkg.version} is installed under ${dir}, which does not satisfy "${range}"`);
       }
       return pkg.version;
