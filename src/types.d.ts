@@ -202,6 +202,8 @@ export interface Lockfile {
   packages: Record<string, LockEntry>;
   /** URL → SRI hash of every file of each locked module's import graph (written by build() with `graph`) */
   files?: Record<string, string>;
+  /** the HTML module roots behind `files`, added by `mport build` (with `html`) so `mport update` can walk them again */
+  html?: string[];
 }
 
 /** An in-memory lockfile (router.lock, createLock()). */

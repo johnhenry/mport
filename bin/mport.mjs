@@ -33,7 +33,11 @@ const numeric = (flag, text) => {
   if (!/^\d+$/.test(text)) throw new Error(`mport: ${flag} must be a non-negative integer, got "${text}"`);
   return +text;
 };
+const isHtmlFile = (url) => /\.html?$/i.test(new URL(url, "file:///").pathname);
 const exists = (p) => access(p).then(() => true, () => false);
+
+// The lockfile's `files` doesn't say which HTML modules were the roots; `update` needs them to walk the same graph.
+const withHtmlRoots = (lock, html) => (html ? { ...lock, html: Array.isArray(html) ? html : html.roots } : lock);
 
 export async function main(argv = process.argv.slice(2), { log = console.log, cwd = process.cwd() } = {}) {
   const { values, positionals } = parseArgs({
@@ -109,8 +113,19 @@ export async function main(argv = process.argv.slice(2), { log = console.log, cw
     if (prebuilt) throw new Error(`mport update: ${configPath} exports a prebuilt router, which can't take the lockfile. Export a function, \`export default ({ lock }) => createRouter(routes, { lock })\`, or a { routes, options } object.`);
     const keep = Object.entries(lockFile.packages ?? {});
     const specifiers = [...new Set(keep.map(([k, e]) => e.specifier ?? k))];
-    const graph = lockFile.files ? config.graph || true : config.graph; // a lockfile that has file hashes keeps having them
-    const { lock: next } = await router.build(specifiers, { conflicts: "scope", graph, ...(config.html && { html: config.html }), ...(config.dependencies && { dependencies: config.dependencies, ...(config.dependencyDepth !== undefined && { dependencyDepth: config.dependencyDepth }) }) });
+    // The HTML roots `build` recorded; a lockfile written before they were recorded has only the config's to go on.
+    const html = lockFile.html
+      ? { ...(!Array.isArray(config.html) && config.html), roots: lockFile.html }
+      : config.html;
+    if (!html && Object.keys(lockFile.files ?? {}).some(isHtmlFile)) {
+      throw new Error(`mport update: ${lockName} has hashes of HTML modules but does not record their roots, so updating would drop them. Run \`mport build --html <url>\` again, or set \`html\` in the config.`);
+    }
+    // A lockfile that has JavaScript graph hashes keeps having them. With HTML roots, `files` may hold only the HTML
+    // graph, so a JavaScript graph was walked only if a locked entry's own file is in it.
+    const jsGraph = lockFile.files && (!html || keep.some(([, e]) => e.url && lockFile.files[new URL(e.url, "file:///").href]));
+    const graph = config.graph || Boolean(jsGraph);
+    const { lock: built } = await router.build(specifiers, { conflicts: "scope", graph, ...(html && { html }), ...(config.dependencies && { dependencies: config.dependencies, ...(config.dependencyDepth !== undefined && { dependencyDepth: config.dependencyDepth }) }) });
+    const next = withHtmlRoots(built, html);
     const updated = [];
     for (const [key] of toUpdate) {
       const from = lockFile.packages[key]?.version;
@@ -123,7 +138,8 @@ export async function main(argv = process.argv.slice(2), { log = console.log, cw
     else if (!updated.length) log(`mport: ${toUpdate.length} locked entr${toUpdate.length === 1 ? "y" : "ies"} already at the newest version their range allows${changed ? `; ${lockName} rewritten` : ""}`);
     else {
       for (const u of updated) log(`mport: ${u.specifier}: ${u.from} -> ${u.to}`);
-      log(`mport: wrote ${lockName}; run \`mport build\` to regenerate the import map`);
+      const flags = lockFile.html ? lockFile.html.map((u) => ` --html ${u}`).join("") : "";
+      log(`mport: wrote ${lockName}; run \`mport build${flags}\` to regenerate the import map`);
     }
     return 0;
   }
@@ -137,8 +153,12 @@ export async function main(argv = process.argv.slice(2), { log = console.log, cw
     const list = specs.length ? specs : config.specifiers ?? [];
     const html = values.html?.length ? { ...(config.html && !Array.isArray(config.html) ? config.html : {}), roots: values.html } : config.html;
     if (!list.length && !html) throw new Error("mport build: no specifiers (pass them or set `specifiers` in the config)");
-    const graph = values.graph || values["max-files"] || values["max-depth"]
-      ? { ...(config.graph === true ? {} : config.graph), ...(values["max-files"] && { maxFiles: +values["max-files"] }), ...(values["max-depth"] && { maxDepth: +values["max-depth"] }) }
+    const graph = values.graph || values["max-files"] !== undefined || values["max-depth"] !== undefined
+      ? {
+          ...(config.graph === true ? {} : config.graph),
+          ...(values["max-files"] !== undefined && { maxFiles: numeric("--max-files", values["max-files"]) }),
+          ...(values["max-depth"] !== undefined && { maxDepth: numeric("--max-depth", values["max-depth"]) }),
+        }
       : config.graph;
     const dependencies = values.dependencies || values["dependency-depth"] ? true : config.dependencies;
     const dependencyDepth = values["dependency-depth"] !== undefined ? numeric("--dependency-depth", values["dependency-depth"]) : config.dependencyDepth;
@@ -162,7 +182,7 @@ export async function main(argv = process.argv.slice(2), { log = console.log, cw
       log(`mport: wrote ${values.out} (${n} imports); ${lockName} was not written because ${configPath} exports a prebuilt router (export a function to use a lockfile)`);
       return 0;
     }
-    await writeFile(lockPath, JSON.stringify(newLock, null, 2) + "\n");
+    await writeFile(lockPath, JSON.stringify(withHtmlRoots(newLock, html), null, 2) + "\n");
     log(`mport: wrote ${values.out} (${n} imports) and ${lockName}${walked ? ` (${walked.files} files hashed)` : ""}${htmlWalked ? ` (${htmlWalked.files} HTML module graph files hashed)` : ""}${values.manifest ? `; integrity manifest ${values.manifest}` : ""}`);
     return 0;
   }
