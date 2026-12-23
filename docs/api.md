@@ -1064,6 +1064,10 @@ for every file of every locked module's import graph (keys sorted); see
 [Whole-graph integrity](#whole-graph-integrity-graph). Without `graph` the key is absent.
 `createLock()`'s `getFile(url)` and `setFile(url, integrity)` read and write it.
 
+The CLI's lockfile also has `html`, the root URLs of the [HTML module graphs](#html-module-graphs-an-integrity-manifest-for-html-modules)
+behind `files`, when the build had any, so that `mport update` can walk them again. `router.build()` and `createLock()`
+neither write nor keep that key.
+
 Entry fields, in this order: `specifier`, `registry`, `name`, `range`, `version`, `path`,
 `entry`, `build`, `provider`, `url`, `integrity`. Undefined and empty-string values are
 left out. Keys are sorted.
@@ -1658,6 +1662,12 @@ and prints `mport: <specifier>: <from> -> <to>` per moved entry. Notes:
 - A lockfile with `files` (graph hashes) gets its graph re-walked and **all** its file
   hashes re-recorded, not only the selected packages': the files of one entry cannot be told
   from another's.
+- The HTML module graphs are walked again from the lockfile's `html` roots (the config's `html`
+  if the lockfile records none), and their hashes re-recorded too. The JavaScript graph is added
+  only if the lockfile had one or the config sets `graph`. A lockfile with `.html`/`.htm` hashes
+  but no roots from either place (written by 0.0.1) is an error and is left untouched: run
+  `mport build --html <url>` again. Pass the same `--html` flags to the `build` that follows, or
+  set `html` in the config: a `build` without them writes no HTML hashes.
 - `--relock` is an error (it is what `update` without names does); a prebuilt-router
   config is an error, as for `build`.
 - `--json` prints `{ "updated": [{ key, specifier, name, from, to }], "checked": N, "lockfile", "written": bool }`.

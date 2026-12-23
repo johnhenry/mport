@@ -130,3 +130,68 @@ test("the CLI: build --html writes the graph into the map and lock, --manifest w
   await main(["build", "--html", `${O}app.html`, "--relock"], { cwd: dir, log: (s) => cut.push(s) });
   await assert.rejects(main(["build"], { cwd: dir, log() {} }), /no specifiers/);
 });
+
+// update must keep the HTML pins that build --html recorded
+const htmlProject = async (configExtra = "") => {
+  const dir = await mkdtemp(join(tmpdir(), "mport-html-update-"));
+  const src = new URL("../src/core.mjs", import.meta.url).href;
+  const helpers = new URL("./helpers.mjs", import.meta.url).href;
+  await writeFile(join(dir, "mport.config.mjs"), `
+    import { createRouter, esmSh } from ${JSON.stringify(src)};
+    import { fakeFetch, registryFixtures } from ${JSON.stringify(helpers)};
+    const fx = {
+      ...registryFixtures,
+      "https://esm.sh/react@19.2.0?target=es2022": "export default 1;",
+      "${O}app.html": '<html-import src="./dep.html" as="d"></html-import>',
+      "${O}dep.html": '<html-export name="dep-x"><template>d</template></html-export>',
+    };
+    export default { routes: { "*": esmSh() }, options: { fetch: fakeFetch(fx), probe: "none" }, ${configExtra} };
+  `);
+  const run = async (...argv) => {
+    const out = [];
+    await main(argv, { cwd: dir, log: (s) => out.push(s) });
+    return out;
+  };
+  const readLock = async () => JSON.parse(await readFile(join(dir, "mport.lock.json"), "utf8"));
+  return { dir, run, readLock };
+};
+
+test("the CLI: update re-hashes the HTML graph build --html recorded, without adding a JavaScript graph nobody asked for", async () => {
+  const { run, readLock } = await htmlProject();
+  await run("build", "react@19.2.0", "--html", `${O}app.html`);
+  const before = await readLock();
+  assert.deepEqual(before.html, [`${O}app.html`]);
+  assert.deepEqual(Object.keys(before.files), [`${O}app.html`, `${O}dep.html`]);
+  await run("update");
+  assert.deepEqual(await readLock(), before);
+});
+
+test("the CLI: update keeps a JavaScript graph next to the HTML one", async () => {
+  const { run, readLock } = await htmlProject();
+  await run("build", "react@19.2.0", "--graph", "--html", `${O}app.html`);
+  const before = await readLock();
+  assert.equal(Object.keys(before.files).length, 3);
+  await run("update");
+  assert.deepEqual(await readLock(), before);
+});
+
+test("the CLI: update refuses a lockfile with HTML hashes but no recorded roots, unless the config names them", async () => {
+  const old = async (project) => {
+    await project.run("build", "react@19.2.0", "--html", `${O}app.html`);
+    const { html, ...lock } = await project.readLock(); // as 0.0.1 wrote it
+    const text = JSON.stringify(lock);
+    await writeFile(join(project.dir, "mport.lock.json"), text);
+    return text;
+  };
+  const bare = await htmlProject();
+  const text = await old(bare);
+  await assert.rejects(bare.run("update"), /HTML module.*roots/);
+  assert.equal(await readFile(join(bare.dir, "mport.lock.json"), "utf8"), text, "left untouched");
+
+  const configured = await htmlProject(`html: ["${O}app.html"]`);
+  await old(configured);
+  await configured.run("update");
+  const after = await configured.readLock();
+  assert.deepEqual(after.html, [`${O}app.html`]);
+  assert.deepEqual(Object.keys(after.files), [`${O}app.html`, `${O}dep.html`]);
+});

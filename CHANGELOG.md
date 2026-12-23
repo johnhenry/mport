@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- **`mport update` keeps the HTML module hashes that `mport build --html` recorded.** It used to drop them and walk a
+  JavaScript graph nobody asked for. `mport build` now records the roots in the lockfile (`html`, a new optional key), and
+  `update` walks them again. A lockfile from 0.0.1 with HTML hashes and no `html` in the config makes `update` stop with an
+  error instead; run `mport build --html <url>` once.
+- **`--max-files` and `--max-depth` refuse a value that is not a non-negative integer.** A value such as `abc` used to be
+  accepted and removed the bound.
+- **`installedRegistry()` checks `v2.0.0`, `v2`, `v2.x` and `x` as versions against what is installed**, instead of taking
+  them for dist-tags and accepting any installed version.
+
 ## 0.0.1 — bundler-clean v1 importer (2026-10-10)
 
 ### Fixes

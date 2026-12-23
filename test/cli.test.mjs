@@ -237,3 +237,12 @@ test("15. mport update refuses a prebuilt router", async () => {
   await main(["outdated", "--json"], { cwd: dir, log: (s) => out.push(s) });
   assert.equal(JSON.parse(out[0]).outdated[0].wanted, "19.2.0", "outdated only reads, so a prebuilt router is fine");
 });
+
+test("build --max-files / --max-depth refuse a value that is not a non-negative integer", async () => {
+  const dir = await setup(`export default createRouter({ "*": esmSh() }, { fetch, probe: "none" });`);
+  for (const flag of ["--max-files", "--max-depth"]) {
+    for (const value of ["abc", "-1", "1.5", ""]) {
+      await assert.rejects(main(["build", "react@^19", `${flag}=${value}`], { cwd: dir, log() {} }), new RegExp(`${flag} must be a non-negative integer`));
+    }
+  }
+});
