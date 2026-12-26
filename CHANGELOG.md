@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.0.2 — `mport update` keeps HTML module hashes (2026-12-26)
 
 ### Fixes
 
@@ -12,6 +12,13 @@
   accepted and removed the bound.
 - **`installedRegistry()` checks `v2.0.0`, `v2`, `v2.x` and `x` as versions against what is installed**, instead of taking
   them for dist-tags and accepting any installed version.
+
+### Upgrading
+
+- `^0.0.1` matches only `0.0.1`; change the range to `^0.0.2` (or `0.0.2`).
+- If your lockfile was written by `mport build --html`, run that build once with 0.0.2 before the next `mport update`.
+- If `installedRegistry()` now reports that an installed package does not satisfy `v2.0.0` or `v2`, the wrong version was
+  being served before: install a matching one or change the range.
 
 ## 0.0.1 — bundler-clean v1 importer (2026-10-10)
 
